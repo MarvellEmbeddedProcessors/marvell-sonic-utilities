@@ -436,7 +436,7 @@ def enable_mst_instance0(db):
         'bridge_priority': MST_DEFAULT_BRIDGE_PRIORITY
     }
     instance_id = 0
-    db.set_entry('STP_MST_INST', f"MST_INSTANCE:INSTANCE{instance_id}", mst_inst_fvs)
+    db.set_entry('STP_MST_INST', f"MST_INSTANCE|{instance_id}", mst_inst_fvs)
 
 
 def enable_mst_for_interfaces(db):
