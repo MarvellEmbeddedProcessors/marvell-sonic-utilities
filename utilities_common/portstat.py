@@ -31,7 +31,8 @@ NStats = namedtuple("NStats", "rx_ok, rx_err, rx_drop, rx_ovr, tx_ok,\
                     wred_grn_drp_pkt, wred_ylw_drp_pkt, wred_red_drp_pkt, wred_tot_drp_pkt,\
                     trim, trim_sent, trim_drop, fec_bin0, fec_bin1, fec_bin2, fec_bin3,\
                     fec_bin4, fec_bin5, fec_bin6, fec_bin7, fec_bin8, fec_bin9, fec_bin10,\
-                    fec_bin11, fec_bin12, fec_bin13, fec_bin14, fec_bin15")
+                    fec_bin11, fec_bin12, fec_bin13, fec_bin14, fec_bin15,\
+                    rx_1519_max, tx_1519_max")
 header_all = ['IFACE', 'STATE', 'RX_OK', 'RX_BPS', 'RX_PPS', 'RX_UTIL', 'RX_ERR', 'RX_DRP', 'RX_OVR',
               'TX_OK', 'TX_BPS', 'TX_PPS', 'TX_UTIL', 'TX_ERR', 'TX_DRP', 'TX_OVR', 'TRIM', 'TRIM_TX', 'TRIM_DRP']
 header_std = ['IFACE', 'STATE', 'RX_OK', 'RX_BPS', 'RX_UTIL', 'RX_ERR', 'RX_DRP', 'RX_OVR',
@@ -132,9 +133,27 @@ counter_bucket_dict = {
         65: ['SAI_PORT_STAT_IF_IN_FEC_CODEWORD_ERRORS_S13'],
         66: ['SAI_PORT_STAT_IF_IN_FEC_CODEWORD_ERRORS_S14'],
         67: ['SAI_PORT_STAT_IF_IN_FEC_CODEWORD_ERRORS_S15'],
+        68: ['SAI_PORT_STAT_ETHER_IN_PKTS_1519_TO_MAX_OCTETS'],
+        69: ['SAI_PORT_STAT_ETHER_OUT_PKTS_1519_TO_MAX_OCTETS'],
 }
 
 STATUS_NA = 'N/A'
+
+RX_JUMBO_HIST_FIELDS = (
+    'rx_1519_2047', 'rx_2048_4095', 'rx_4096_9216', 'rx_9217_16383')
+TX_JUMBO_HIST_FIELDS = (
+    'tx_1519_2047', 'tx_2048_4095', 'tx_4096_9216', 'tx_9217_16383')
+
+
+def _jumbo_range_enabled(cntr, hist_fields, max_field):
+    """True when this direction has no histogram buckets and does have 1519-to-max.
+
+    Matches portsorch selectPortStatIds: histogram wins if published; the range
+    counter is used only when that direction has no histogram support.
+    """
+    hist_present = any(cntr.get(name, STATUS_NA) != STATUS_NA for name in hist_fields)
+    max_present = cntr.get(max_field, STATUS_NA) != STATUS_NA
+    return (not hist_present) and max_present
 
 RATES_TABLE_PREFIX = "RATES:"
 
@@ -467,14 +486,19 @@ class Portstat(object):
                                                                                       old_cntr['rx_512_1023'])))
             print("Packets Received 1024-1518 Octets.............. {}".format(ns_diff(cntr['rx_1024_1518'],
                                                                                       old_cntr['rx_1024_1518'])))
-            print("Packets Received 1519-2047 Octets.............. {}".format(ns_diff(cntr['rx_1519_2047'],
-                                                                                      old_cntr['rx_1519_2047'])))
-            print("Packets Received 2048-4095 Octets.............. {}".format(ns_diff(cntr['rx_2048_4095'],
-                                                                                      old_cntr['rx_2048_4095'])))
-            print("Packets Received 4096-9216 Octets.............. {}".format(ns_diff(cntr['rx_4096_9216'],
-                                                                                      old_cntr['rx_4096_9216'])))
-            print("Packets Received 9217-16383 Octets............. {}".format(ns_diff(cntr['rx_9217_16383'],
-                                                                                      old_cntr['rx_9217_16383'])))
+            if _jumbo_range_enabled(cntr, RX_JUMBO_HIST_FIELDS, 'rx_1519_max'):
+                print("Packets Received 1519 to Max Octets............ {}".format(
+                    ns_diff(cntr.get('rx_1519_max', STATUS_NA),
+                            old_cntr.get('rx_1519_max', STATUS_NA))))
+            else:
+                print("Packets Received 1519-2047 Octets.............. {}".format(ns_diff(cntr['rx_1519_2047'],
+                                                                                          old_cntr['rx_1519_2047'])))
+                print("Packets Received 2048-4095 Octets.............. {}".format(ns_diff(cntr['rx_2048_4095'],
+                                                                                          old_cntr['rx_2048_4095'])))
+                print("Packets Received 4096-9216 Octets.............. {}".format(ns_diff(cntr['rx_4096_9216'],
+                                                                                          old_cntr['rx_4096_9216'])))
+                print("Packets Received 9217-16383 Octets............. {}".format(ns_diff(cntr['rx_9217_16383'],
+                                                                                          old_cntr['rx_9217_16383'])))
 
             print("")
             print("Total Packets Received Without Errors.......... {}".format(ns_diff(cntr['rx_all'],
@@ -509,14 +533,19 @@ class Portstat(object):
                                                                                       old_cntr['tx_512_1023'])))
             print("Packets Transmitted 1024-1518 Octets........... {}".format(ns_diff(cntr['tx_1024_1518'],
                                                                                       old_cntr['tx_1024_1518'])))
-            print("Packets Transmitted 1519-2047 Octets........... {}".format(ns_diff(cntr['tx_1519_2047'],
-                                                                                      old_cntr['tx_1519_2047'])))
-            print("Packets Transmitted 2048-4095 Octets........... {}".format(ns_diff(cntr['tx_2048_4095'],
-                                                                                      old_cntr['tx_2048_4095'])))
-            print("Packets Transmitted 4096-9216 Octets........... {}".format(ns_diff(cntr['tx_4096_9216'],
-                                                                                      old_cntr['tx_4096_9216'])))
-            print("Packets Transmitted 9217-16383 Octets.......... {}".format(ns_diff(cntr['tx_9217_16383'],
-                                                                                      old_cntr['tx_9217_16383'])))
+            if _jumbo_range_enabled(cntr, TX_JUMBO_HIST_FIELDS, 'tx_1519_max'):
+                print("Packets Transmitted 1519 to Max Octets......... {}".format(
+                    ns_diff(cntr.get('tx_1519_max', STATUS_NA),
+                            old_cntr.get('tx_1519_max', STATUS_NA))))
+            else:
+                print("Packets Transmitted 1519-2047 Octets........... {}".format(ns_diff(cntr['tx_1519_2047'],
+                                                                                          old_cntr['tx_1519_2047'])))
+                print("Packets Transmitted 2048-4095 Octets........... {}".format(ns_diff(cntr['tx_2048_4095'],
+                                                                                          old_cntr['tx_2048_4095'])))
+                print("Packets Transmitted 4096-9216 Octets........... {}".format(ns_diff(cntr['tx_4096_9216'],
+                                                                                          old_cntr['tx_4096_9216'])))
+                print("Packets Transmitted 9217-16383 Octets.......... {}".format(ns_diff(cntr['tx_9217_16383'],
+                                                                                          old_cntr['tx_9217_16383'])))
 
             print("")
             print("Total Packets Transmitted Successfully......... {}".format(ns_diff(cntr['tx_all'],

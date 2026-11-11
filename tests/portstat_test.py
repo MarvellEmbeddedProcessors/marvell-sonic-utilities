@@ -1,3 +1,4 @@
+import json
 import pytest
 import logging
 import os
@@ -302,6 +303,97 @@ Trimmed Dropped Packets........................ 50
 Time Since Counters Last Cleared............... None
 """
 
+intf_counters_detailed_1519_to_max = """\
+Packets Received 64 Octets..................... 0
+Packets Received 65-127 Octets................. 0
+Packets Received 128-255 Octets................ 0
+Packets Received 256-511 Octets................ 0
+Packets Received 512-1023 Octets............... 0
+Packets Received 1024-1518 Octets.............. 0
+Packets Received 1519 to Max Octets............ 48
+
+Total Packets Received Without Errors.......... 4
+Unicast Packets Received....................... 4
+Multicast Packets Received..................... 0
+Broadcast Packets Received..................... 0
+
+Jabbers Received............................... 0
+Fragments Received............................. 0
+Undersize Received............................. 0
+Overruns Received.............................. 0
+
+Packets Transmitted 64 Octets.................. 0
+Packets Transmitted 65-127 Octets.............. 0
+Packets Transmitted 128-255 Octets............. 0
+Packets Transmitted 256-511 Octets............. 0
+Packets Transmitted 512-1023 Octets............ 0
+Packets Transmitted 1024-1518 Octets........... 0
+Packets Transmitted 1519 to Max Octets......... 0
+
+Total Packets Transmitted Successfully......... 40
+Unicast Packets Transmitted.................... 40
+Multicast Packets Transmitted.................. 0
+Broadcast Packets Transmitted.................. 0
+
+WRED Green Dropped Packets..................... 17
+WRED Yellow Dropped Packets.................... 33
+WRED Red Dropped Packets....................... 51
+WRED Total Dropped Packets..................... 101
+
+Trimmed Packets................................ 100
+Trimmed Sent Packets........................... 50
+Trimmed Dropped Packets........................ 50
+
+Time Since Counters Last Cleared............... None
+"""
+
+intf_counters_detailed_mixed_rx_hist_tx_max = """\
+Packets Received 64 Octets..................... 0
+Packets Received 65-127 Octets................. 0
+Packets Received 128-255 Octets................ 0
+Packets Received 256-511 Octets................ 0
+Packets Received 512-1023 Octets............... 0
+Packets Received 1024-1518 Octets.............. 0
+Packets Received 1519-2047 Octets.............. 0
+Packets Received 2048-4095 Octets.............. 0
+Packets Received 4096-9216 Octets.............. 0
+Packets Received 9217-16383 Octets............. 0
+
+Total Packets Received Without Errors.......... 4
+Unicast Packets Received....................... 4
+Multicast Packets Received..................... 0
+Broadcast Packets Received..................... 0
+
+Jabbers Received............................... 0
+Fragments Received............................. 0
+Undersize Received............................. 0
+Overruns Received.............................. 0
+
+Packets Transmitted 64 Octets.................. 0
+Packets Transmitted 65-127 Octets.............. 0
+Packets Transmitted 128-255 Octets............. 0
+Packets Transmitted 256-511 Octets............. 0
+Packets Transmitted 512-1023 Octets............ 0
+Packets Transmitted 1024-1518 Octets........... 0
+Packets Transmitted 1519 to Max Octets......... 7
+
+Total Packets Transmitted Successfully......... 40
+Unicast Packets Transmitted.................... 40
+Multicast Packets Transmitted.................. 0
+Broadcast Packets Transmitted.................. 0
+
+WRED Green Dropped Packets..................... 17
+WRED Yellow Dropped Packets.................... 33
+WRED Red Dropped Packets....................... 51
+WRED Total Dropped Packets..................... 101
+
+Trimmed Packets................................ 100
+Trimmed Sent Packets........................... 50
+Trimmed Dropped Packets........................ 50
+
+Time Since Counters Last Cleared............... None
+"""
+
 intf_counters_on_sup = """\
        IFACE    STATE    RX_OK     RX_BPS    RX_UTIL    RX_ERR    RX_DRP    RX_OVR    TX_OK     TX_BPS    TX_UTIL\
     TX_ERR    TX_DRP    TX_OVR
@@ -437,6 +529,34 @@ def _replace_mock_file(subdir, fname):
     shutil.copyfile(src, dst)
 
 
+ETHERNET4_COUNTERS_KEY = "COUNTERS:oid:0x1000000000013"
+RX_JUMBO_HIST_STATS = (
+    "SAI_PORT_STAT_ETHER_IN_PKTS_1519_TO_2047_OCTETS",
+    "SAI_PORT_STAT_ETHER_IN_PKTS_2048_TO_4095_OCTETS",
+    "SAI_PORT_STAT_ETHER_IN_PKTS_4096_TO_9216_OCTETS",
+    "SAI_PORT_STAT_ETHER_IN_PKTS_9217_TO_16383_OCTETS",
+)
+TX_JUMBO_HIST_STATS = (
+    "SAI_PORT_STAT_ETHER_OUT_PKTS_1519_TO_2047_OCTETS",
+    "SAI_PORT_STAT_ETHER_OUT_PKTS_2048_TO_4095_OCTETS",
+    "SAI_PORT_STAT_ETHER_OUT_PKTS_4096_TO_9216_OCTETS",
+    "SAI_PORT_STAT_ETHER_OUT_PKTS_9217_TO_16383_OCTETS",
+)
+
+
+def _patch_ethernet4_counters(remove=(), **updates):
+    """Inject 1519-to-max (and drop histogram keys) on the default Ethernet4 mock."""
+    path = os.path.join(dbconnector.INPUT_DIR, "counters_db.json")
+    with open(path) as mock_file:
+        data = json.load(mock_file)
+    counters = data[ETHERNET4_COUNTERS_KEY]
+    for stat in remove:
+        counters.pop(stat, None)
+    counters.update(updates)
+    with open(path, "w") as mock_file:
+        json.dump(data, mock_file)
+
+
 class TestPortStat(object):
     @classmethod
     def setup_class(cls):
@@ -563,6 +683,57 @@ class TestPortStat(object):
         print("result = {}".format(result))
         assert return_code == 0
         assert result == intf_counters_detailed
+
+    def test_show_intf_counters_detailed_1519_to_max(self):
+        _backup_mock_file("counters_db.json", ".1519bak")
+        remove_tmp_cnstat_file()
+        try:
+            _patch_ethernet4_counters(
+                remove=RX_JUMBO_HIST_STATS + TX_JUMBO_HIST_STATS,
+                SAI_PORT_STAT_ETHER_IN_PKTS_1519_TO_MAX_OCTETS="48",
+                SAI_PORT_STAT_ETHER_OUT_PKTS_1519_TO_MAX_OCTETS="0",
+            )
+            runner = CliRunner()
+            result = runner.invoke(
+                show.cli.commands["interfaces"].commands["counters"].commands["detailed"], ["Ethernet4"])
+            print(result.exit_code)
+            print(result.output)
+            assert result.exit_code == 0
+            assert result.output == intf_counters_detailed_1519_to_max
+
+            return_code, result = get_result_and_return_code(['portstat', '-l', '-i', 'Ethernet4'])
+            print("return_code: {}".format(return_code))
+            print("result = {}".format(result))
+            assert return_code == 0
+            assert result == intf_counters_detailed_1519_to_max
+        finally:
+            _restore_mock_file("counters_db.json", ".1519bak")
+            remove_tmp_cnstat_file()
+
+    def test_show_intf_counters_detailed_mixed_rx_hist_tx_max(self):
+        _backup_mock_file("counters_db.json", ".1519mixbak")
+        remove_tmp_cnstat_file()
+        try:
+            _patch_ethernet4_counters(
+                remove=TX_JUMBO_HIST_STATS,
+                SAI_PORT_STAT_ETHER_OUT_PKTS_1519_TO_MAX_OCTETS="7",
+            )
+            runner = CliRunner()
+            result = runner.invoke(
+                show.cli.commands["interfaces"].commands["counters"].commands["detailed"], ["Ethernet4"])
+            print(result.exit_code)
+            print(result.output)
+            assert result.exit_code == 0
+            assert result.output == intf_counters_detailed_mixed_rx_hist_tx_max
+
+            return_code, result = get_result_and_return_code(['portstat', '-l', '-i', 'Ethernet4'])
+            print("return_code: {}".format(return_code))
+            print("result = {}".format(result))
+            assert return_code == 0
+            assert result == intf_counters_detailed_mixed_rx_hist_tx_max
+        finally:
+            _restore_mock_file("counters_db.json", ".1519mixbak")
+            remove_tmp_cnstat_file()
 
     def test_show_intf_rates(self):
         return_code, result = get_result_and_return_code(['portstat', '-R'])
